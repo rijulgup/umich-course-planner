@@ -134,10 +134,79 @@ describe("generateSchedules", () => {
     assert.equal(S.generateSchedules([]).schedules.length, 0);
   });
 
-  test("maxResults caps the search and reports truncation", () => {
-    const r = S.generateSchedules(pick("EECS 280", "EECS 203", "ECON 101"), { maxResults: 3 });
-    assert.equal(r.schedules.length, 3);
-    assert.equal(r.truncated, true);
+  test("maxResults keeps only the best N", () => {
+    const courses = pick("EECS 280", "EECS 203", "ECON 101");
+    const all = S.generateSchedules(courses, { maxResults: 100000 }).schedules.map((s) => s.score);
+    const top = S.generateSchedules(courses, { maxResults: 3 }).schedules.map((s) => s.score);
+    assert.deepEqual(top, all.slice(0, 3));
+  });
+
+  test("sections at identical times are merged into one option", () => {
+    const c = course("AAA 100", [
+      sec("001", "LEC", ["Mo"], "10:00", "11:00"),
+      sec("002", "LEC", ["Mo"], "10:00", "11:00"),
+      sec("003", "LEC", ["Tu"], "10:00", "11:00"),
+    ]);
+    const { schedules } = S.generateSchedules([c]);
+    assert.equal(schedules.length, 2);
+    const merged = schedules.find((s) => s.picks[0].section.days[0] === "Mo").picks[0].section;
+    assert.equal(merged.id, "001, 002");
+    assert.deepEqual(merged.sections.map((x) => x.id), ["001", "002"]);
+  });
+
+  test("sections with several meetings conflict on any of them", () => {
+    const a = course("AAA 100", [
+      { id: "1", type: "SEM", meetings: [
+        { days: ["Th"], start: "14:00", end: "16:00" },
+        { days: ["Th"], start: "16:00", end: "17:00" },
+      ] },
+    ]);
+    const b = course("BBB 100", [sec("1", "LEC", ["Th"], "16:30", "17:30"), sec("2", "LEC", ["Th"], "17:00", "18:00")]);
+    const { schedules } = S.generateSchedules([a, b]);
+    assert.equal(schedules.length, 1);
+    assert.equal(schedules[0].picks[1].section.id, "2");
+    assert.equal(schedules[0].stats.gapMinutes, 0);
+  });
+
+  test("branch and bound returns the same top scores as brute force", () => {
+    // Seeded random instances; brute force enumerates every combination.
+    let seed = 42;
+    const rand = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648) % n);
+    for (let trial = 0; trial < 40; trial++) {
+      const courses = [];
+      for (let c = 0; c < 2 + rand(3); c++) {
+        const sections = [];
+        for (const type of ["LEC", "DIS", "LAB"].slice(0, 1 + rand(3))) {
+          for (let k = 0; k < 1 + rand(5); k++) {
+            const days = S.DAYS.filter(() => rand(3) === 0);
+            if (!days.length) days.push(S.DAYS[rand(5)]);
+            const start = 8 * 60 + 30 * rand(20);
+            const fmt = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+            sections.push(sec(`${type}${k}`, type, days, fmt(start), fmt(start + 60 + 30 * rand(3))));
+          }
+        }
+        courses.push(course(`C ${c}`, sections));
+      }
+      const comps = S.buildComponents(courses, {});
+      const scores = [];
+      (function brute(i, chosen) {
+        if (i === comps.length) {
+          const ok = chosen.every((a, x) => chosen.every((b, y) => x >= y || !S.sectionsConflict(a.section, b.section)));
+          if (ok) scores.push(S.scoreSchedule(chosen));
+          return;
+        }
+        for (const section of comps[i].options) brute(i + 1, [...chosen, { section }]);
+      })(0, []);
+      scores.sort((a, b) => a - b);
+      const keep = 1 + rand(10);
+      const got = S.generateSchedules(courses, { maxResults: keep }).schedules.map((s) => s.score);
+      assert.deepEqual(got, scores.slice(0, keep), `trial ${trial}`);
+    }
+  });
+
+  test("hasSchedule stops at the first valid schedule", () => {
+    assert.equal(S.hasSchedule(pick("EECS 280", "EECS 203")), true);
+    assert.equal(S.hasSchedule(pick("EECS 280"), { daysOff: ["Mo", "Tu", "We", "Th"] }), false);
   });
 });
 
