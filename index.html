@@ -39,9 +39,11 @@
           <legend>Days off</legend>
           <div id="days-off"></div>
         </fieldset>
-        <label class="block-label" for="completed">Courses you've completed
-          <span class="muted">(for prerequisite checks)</span></label>
-        <input id="completed" type="text" placeholder="EECS 183, MATH 115">
+        <div id="completed-field">
+          <label class="block-label" for="completed">Courses you've completed
+            <span class="muted">(for prerequisite checks)</span></label>
+          <input id="completed" type="text" placeholder="EECS 183, MATH 115">
+        </div>
       </section>
 
       <details class="card">
@@ -52,7 +54,7 @@
         </div>
         <button id="export-ics" class="btn btn-primary" type="button">Export schedule to calendar (.ics)</button>
         <hr>
-        <p class="muted small">Use your own course list as JSON in the same format as the sample data.</p>
+        <p class="muted small">Use your own course list as JSON (same format as <code>src/courses.js</code>).</p>
         <div class="row">
           <label class="btn btn-secondary file-btn">Import JSON
             <input id="import-json" type="file" accept="application/json,.json">
@@ -73,11 +75,13 @@
       <div class="calendar-wrap">
         <div id="calendar" class="calendar"></div>
       </div>
-      <p class="muted small footnote">Sample times only, not official University of Michigan data.</p>
+      <section id="section-table" class="card section-table"></section>
+      <p id="data-note" class="muted small footnote"></p>
     </section>
   </main>
 
   <script src="src/courses.js"></script>
+  <script src="src/courses-data.js"></script>
   <script src="src/scheduler.js"></script>
   <script src="src/app.js"></script>
 </body>

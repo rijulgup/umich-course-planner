@@ -7,8 +7,17 @@
 
   const S = window.Scheduler;
   const STORAGE_KEY = "umich-course-planner:v1";
-  const CAL_START = 8 * 60; // 8 AM
-  const CAL_END = 21 * 60; // 9 PM
+  const CAL_START = 8 * 60; // 8 AM (extends earlier if a class needs it)
+  const CAL_END = 21 * 60; // 9 PM (extends later if a class needs it)
+  const MAX_SEARCH_RESULTS = 50;
+  // Real Registrar data (src/courses-data.js) if it was generated, else samples.
+  const DEFAULT_DATA = window.COURSE_DATA || {
+    term: null,
+    termStart: null,
+    termEnd: null,
+    source: "sample data",
+    courses: window.SAMPLE_COURSES,
+  };
   const HOUR_PX = 48; // keep in sync with --hour in styles.css
   const COLORS = ["#1f6feb", "#c2410c", "#15803d", "#7e22ce", "#be123c", "#0e7490", "#a16207", "#4338ca", "#047857", "#9d174d"];
 
@@ -16,7 +25,7 @@
   // State
   // ---------------------------------------------------------------------------
   const state = {
-    catalog: window.SAMPLE_COURSES,
+    catalog: DEFAULT_DATA.courses,
     customCatalog: false,
     selected: [], // course codes, in the order added
     prefs: { earliest: "08:00", latest: "21:00", daysOff: [] },
@@ -98,14 +107,33 @@
     const qCompact = q.replace(/\s+/g, "");
     const list = $("course-list");
     list.replaceChildren();
-    const matches = state.catalog.filter(
-      (c) =>
-        !state.selected.includes(c.code) &&
-        (!q || c.code.toLowerCase().replace(/\s+/g, "").includes(qCompact) || (c.title || "").toLowerCase().includes(q))
-    );
+    const big = state.catalog.length > MAX_SEARCH_RESULTS;
+    if (!q && big) {
+      list.append(el("li", { className: "muted small", textContent: `Type a course code or title to search ${state.catalog.length.toLocaleString()} courses.` }));
+      return;
+    }
+    // Rank: code starts with the query, then code contains it, then title contains it.
+    const rank = (c) => {
+      const code = c.code.toLowerCase().replace(/\s+/g, "");
+      if (code.startsWith(qCompact)) return 0;
+      if (code.includes(qCompact)) return 1;
+      if ((c.title || "").toLowerCase().includes(q)) return 2;
+      return -1;
+    };
+    const ranked = [];
+    for (const c of state.catalog) {
+      if (state.selected.includes(c.code)) continue;
+      const r = q ? rank(c) : 0;
+      if (r >= 0) ranked.push([r, c]);
+    }
+    ranked.sort((a, b) => a[0] - b[0]);
+    const matches = ranked.slice(0, MAX_SEARCH_RESULTS).map(([, c]) => c);
     if (!matches.length) {
       list.append(el("li", { className: "muted small", textContent: q ? "No matching courses." : "All courses added." }));
       return;
+    }
+    if (ranked.length > matches.length) {
+      list.append(el("li", { className: "muted small", textContent: `Showing ${matches.length} of ${ranked.length} matches. Keep typing to narrow it down.` }));
     }
     for (const c of matches) {
       const btn = el("button", { className: "btn-icon btn-add", type: "button", textContent: "+", title: `Add ${c.code}` });
@@ -129,8 +157,10 @@
     list.replaceChildren();
     const courses = selectedCourses();
     $("selected-empty").hidden = courses.length > 0;
-    const credits = courses.reduce((n, c) => n + (Number(c.credits) || 0), 0);
-    $("credit-total").textContent = courses.length ? `· ${credits} credits` : "";
+    // Variable-credit courses ("1-4") count at their minimum, shown as "16+".
+    const credits = courses.reduce((n, c) => n + (Number.parseFloat(c.credits) || 0), 0);
+    const variable = courses.some((c) => typeof c.credits === "string");
+    $("credit-total").textContent = courses.length ? `· ${credits}${variable ? "+" : ""} credits` : "";
     for (const c of courses) {
       const btn = el("button", { className: "btn-icon", type: "button", textContent: "×", title: `Remove ${c.code}` });
       btn.setAttribute("aria-label", `Remove ${c.code}`);
@@ -193,6 +223,7 @@
 
   function renderResults() {
     const { schedules = [], blocked = [], truncated = false } = state.result || {};
+    renderSectionTable(null);
     const courses = selectedCourses();
     $("message").hidden = true;
     $("prev").disabled = state.index <= 0;
@@ -236,10 +267,15 @@
     }
 
     const s = schedules[state.index];
-    const count = `${schedules.length}${truncated ? "+" : ""}`;
+    const { pruned } = state.result;
+    // When the search kept only the best N, say "of the best N".
+    const count = pruned ? `the best ${schedules.length}` : `${schedules.length}`;
     $("summary").textContent =
       `Schedule ${state.index + 1} of ${count} · ${s.stats.daysOnCampus} day${s.stats.daysOnCampus === 1 ? "" : "s"} on campus · ` +
       `${S.formatDuration(s.stats.gapMinutes)}`;
+    if (truncated) {
+      showMessage("This combination is very large, so the search stopped early. These are good schedules but may not be the very best. Adding a day off or narrowing the time window will help.", "info");
+    }
     renderCalendar(s);
   }
 
@@ -254,7 +290,14 @@
   function renderCalendar(schedule) {
     const cal = $("calendar");
     cal.replaceChildren();
-    const height = ((CAL_END - CAL_START) / 60) * HOUR_PX;
+    // Default 8 AM-9 PM, widened to whole hours if a class falls outside it.
+    let calStart = CAL_START;
+    let calEnd = CAL_END;
+    if (schedule) {
+      calStart = Math.min(calStart, Math.floor(schedule.stats.earliestStart / 60) * 60);
+      calEnd = Math.max(calEnd, Math.ceil(schedule.stats.latestEnd / 60) * 60);
+    }
+    const height = ((calEnd - calStart) / 60) * HOUR_PX;
 
     cal.append(el("div", { className: "cal-head" }));
     for (const d of S.DAYS) {
@@ -263,9 +306,9 @@
 
     const times = el("div", { className: "cal-times" });
     times.style.height = `${height}px`;
-    for (let t = CAL_START + 60; t < CAL_END; t += 60) {
+    for (let t = calStart + 60; t < calEnd; t += 60) {
       const label = el("span", { className: "cal-time", textContent: S.formatTime(t).replace(":00", "") });
-      label.style.top = `${((t - CAL_START) / 60) * HOUR_PX}px`;
+      label.style.top = `${((t - calStart) / 60) * HOUR_PX}px`;
       times.append(label);
     }
     cal.append(times);
@@ -280,38 +323,88 @@
     if (!schedule) return;
 
     for (const { course, type, section } of schedule.picks) {
-      const start = Math.max(S.toMinutes(section.start), CAL_START);
-      const end = Math.min(S.toMinutes(section.end), CAL_END);
-      if (end <= start) continue;
-      for (const d of section.days) {
-        if (!columns[d]) continue;
-        const block = el("div", { className: "block" }, [
-          el("strong", { textContent: `${course.code} ${type}` }),
-          el("span", { textContent: `${S.formatTime(S.toMinutes(section.start))}–${S.formatTime(S.toMinutes(section.end))}` }),
-          el("span", { textContent: `Sec ${section.id}${section.instructor ? ` · ${section.instructor}` : ""}` }),
-        ]);
-        block.style.top = `${((start - CAL_START) / 60) * HOUR_PX}px`;
-        block.style.height = `${((end - start) / 60) * HOUR_PX - 2}px`;
-        block.style.background = colorFor(course.code);
-        if (end - start < 75) block.classList.add("short");
-        block.title = `${course.code} ${type} ${section.id}: ${course.title || ""}`;
-        columns[d].append(block);
+      for (const meeting of S.meetingsOf(section)) {
+        const start = S.toMinutes(meeting.start);
+        const end = S.toMinutes(meeting.end);
+        for (const d of meeting.days) {
+          if (!columns[d]) continue;
+          const block = el("div", { className: "block" }, [
+            el("strong", { textContent: `${course.code} ${type}` }),
+            el("span", { textContent: `${S.formatTime(start)}–${S.formatTime(end)}` }),
+            el("span", { textContent: meeting.location ? `${meeting.location} · Sec ${section.id}` : `Sec ${section.id}` }),
+          ]);
+          block.style.top = `${((start - calStart) / 60) * HOUR_PX}px`;
+          block.style.height = `${((end - start) / 60) * HOUR_PX - 2}px`;
+          block.style.background = colorFor(course.code);
+          if (end - start < 75) block.classList.add("short");
+          block.title = `${course.code} ${type}, section ${section.id}${meeting.location ? `, ${meeting.location}` : ""}: ${course.title || ""}`;
+          columns[d].append(block);
+        }
       }
     }
+    renderSectionTable(schedule);
+  }
+
+  /** Days and times for one section, e.g. "Mo We 10:30 AM–12:00 PM". */
+  function describeTimes(section) {
+    return S.meetingsOf(section)
+      .map((m) => `${m.days.join(" ")} ${S.formatTime(S.toMinutes(m.start))}–${S.formatTime(S.toMinutes(m.end))}`)
+      .join("; ");
+  }
+
+  /**
+   * The table under the calendar: everything needed to register, including
+   * class numbers. Sections at identical times are listed together.
+   */
+  function renderSectionTable(schedule) {
+    const box = $("section-table");
+    box.replaceChildren();
+    if (!schedule) return;
+    const rows = schedule.picks.map(({ course, type, section }) => {
+      const alternatives = section.sections || [section];
+      const swatch = el("span", { className: "swatch" });
+      swatch.style.background = colorFor(course.code);
+      const nbrs = alternatives.map((x) => x.classNbr).filter(Boolean);
+      const where = [...new Set(S.meetingsOf(section).map((m) => m.location).filter(Boolean))].join("; ");
+      const instructors = [...new Set(alternatives.map((x) => x.instructor).filter(Boolean))].join(" / ");
+      return el("tr", {}, [
+        el("td", {}, [swatch, el("span", { textContent: ` ${course.code}` })]),
+        el("td", { textContent: type }),
+        el("td", { textContent: alternatives.map((x) => x.id).join(", ") + (alternatives.length > 1 ? " (any)" : "") }),
+        el("td", { textContent: nbrs.join(", ") || "—" }),
+        el("td", { textContent: describeTimes(section) }),
+        el("td", { textContent: where || "—" }),
+        el("td", { textContent: instructors || "—" }),
+      ]);
+    });
+    const head = el("tr", {}, ["Course", "Type", "Section", "Class #", "When", "Where", "Instructor"].map((h) => el("th", { textContent: h })));
+    box.append(
+      el("h2", { textContent: "Sections in this schedule" }),
+      el("p", { className: "muted small", textContent: "Sections marked “any” meet at the same time, so any of them fits this schedule." }),
+      el("div", { className: "table-wrap" }, el("table", {}, [el("thead", {}, head), el("tbody", {}, rows)]))
+    );
   }
 
   // ---------------------------------------------------------------------------
   // Actions
   // ---------------------------------------------------------------------------
-  function update({ keepIndex = false } = {}) {
-    const courses = selectedCourses();
-    state.result = courses.length && validTimeWindow() ? S.generateSchedules(courses, state.prefs) : null;
-    const n = state.result ? state.result.schedules.length : 0;
-    state.index = keepIndex ? Math.min(state.index, Math.max(0, n - 1)) : 0;
+  let pending = 0;
+  function update() {
     renderSearch();
     renderSelected();
-    renderResults();
     save();
+    // A big search can take a moment: show "Finding schedules…" first, then
+    // run the search on the next tick so the browser can paint. If the user
+    // changes something meanwhile, the stale run is dropped.
+    const token = ++pending;
+    $("summary").textContent = "Finding schedules…";
+    setTimeout(() => {
+      if (token !== pending) return;
+      const courses = selectedCourses();
+      state.result = courses.length && validTimeWindow() ? S.generateSchedules(courses, state.prefs) : null;
+      state.index = 0;
+      renderResults();
+    }, 0);
   }
 
   function addCourse(code) {
@@ -358,6 +451,7 @@
       const codes = new Set(data.map((c) => c.code));
       state.selected = state.selected.filter((c) => codes.has(c));
       $("data-status").textContent = `Loaded ${data.length} course${data.length === 1 ? "" : "s"} from ${file.name}.`;
+      renderDataNote();
       update();
     } catch (e) {
       $("data-status").textContent = `Couldn't import: ${e.message}`;
@@ -365,12 +459,30 @@
   }
 
   function resetData() {
-    state.catalog = window.SAMPLE_COURSES;
+    state.catalog = DEFAULT_DATA.courses;
     state.customCatalog = false;
     const codes = new Set(state.catalog.map((c) => c.code));
     state.selected = state.selected.filter((c) => codes.has(c));
-    $("data-status").textContent = "Using sample data.";
+    $("data-status").textContent = `Using ${DEFAULT_DATA.term || "sample"} data.`;
+    renderDataNote();
     update();
+  }
+
+  /** Footnote saying where the course data came from. */
+  function renderDataNote() {
+    const note = $("data-note");
+    if (state.customCatalog) {
+      note.textContent = `Using your imported course list (${state.catalog.length} courses).`;
+    } else if (DEFAULT_DATA.term) {
+      note.textContent =
+        `${DEFAULT_DATA.term} sections from the ${DEFAULT_DATA.source}. Arranged-time, independent study and weekend ` +
+        "sections aren't shown. Always confirm in Wolverine Access before registering.";
+    } else {
+      note.textContent = "Sample times only, not official University of Michigan data.";
+    }
+    $("reset-data").textContent = DEFAULT_DATA.term ? `Use ${DEFAULT_DATA.term} data` : "Use sample data";
+    // The Registrar file has no prerequisites; only show the field when the data does.
+    $("completed-field").hidden = !state.catalog.some((c) => c.prereqs && c.prereqs.length);
   }
 
   // ---------------------------------------------------------------------------
@@ -378,7 +490,11 @@
   // ---------------------------------------------------------------------------
   function init() {
     load();
-    if (!state.termStart || !state.termEnd) [state.termStart, state.termEnd] = defaultTermDates();
+    if (!state.termStart || !state.termEnd) {
+      [state.termStart, state.termEnd] =
+        DEFAULT_DATA.termStart && DEFAULT_DATA.termEnd ? [DEFAULT_DATA.termStart, DEFAULT_DATA.termEnd] : defaultTermDates();
+    }
+    renderDataNote();
 
     $("earliest").value = state.prefs.earliest;
     $("latest").value = state.prefs.latest;

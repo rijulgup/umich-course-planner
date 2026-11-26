@@ -214,6 +214,17 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 
 .footnote { margin-top: 10px; }
 
+.section-table { margin-top: 14px; }
+.section-table:empty { display: none; }
+.section-table p { margin: 4px 0 10px; }
+.table-wrap { overflow-x: auto; }
+.section-table table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.section-table th, .section-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+.section-table th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.section-table td:first-child { white-space: nowrap; font-weight: 600; }
+.section-table .swatch { display: inline-block; vertical-align: -2px; }
+code { font-size: 0.9em; }
+
 @media (max-width: 860px) {
   .layout { grid-template-columns: 1fr; padding: 16px; }
   .site-header { padding: 12px 16px; }

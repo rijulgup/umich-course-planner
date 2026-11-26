@@ -668,7 +668,11 @@
           `UID:${uid}`,
           `DTSTAMP:${stamp}`,
           `SUMMARY:${icsEscape(`${course.code} ${type}`)}`,
-          `DESCRIPTION:${icsEscape(`${course.title || ""}\nSection ${section.id}${section.instructor ? ` · ${section.instructor}` : ""}`)}`,
+          `DESCRIPTION:${icsEscape(
+            `${course.title || ""}\nSection ${section.id}` +
+              (section.classNbr ? ` (class #${(section.sections || [section]).map((x) => x.classNbr).join(", ")})` : "") +
+              (section.instructor ? ` · ${section.instructor}` : "")
+          )}`,
           `LOCATION:${icsEscape(meeting.location || location)}`,
           `DTSTART;TZID=America/Detroit:${date}T${hhmm(meeting.start)}`,
           `DTEND;TZID=America/Detroit:${date}T${hhmm(meeting.end)}`,
