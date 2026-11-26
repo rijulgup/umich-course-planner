@@ -2,7 +2,7 @@
 
 Pick your University of Michigan classes and see the best conflict-free schedules, ranked by your preferences, on a weekly calendar you can export to Google Calendar. Uses real Fall 2026 section data from the Registrar (4,381 courses, 11,454 sections).
 
-**Live demo:** _add your GitHub Pages link here_
+**Live demo:** https://rijulgup.github.io/umich-course-planner/
 
 ![Screenshot of the planner showing a ranked weekly schedule](docs/screenshot.png)
 
