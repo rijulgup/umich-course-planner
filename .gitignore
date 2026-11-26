@@ -1,0 +1,3 @@
+node_modules/
+# Raw Registrar downloads are large; regenerate src/courses-data.js from them.
+data/*.csv
