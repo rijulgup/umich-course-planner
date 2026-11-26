@@ -1,0 +1,10 @@
+{
+  "name": "umich-course-planner",
+  "version": "1.0.0",
+  "description": "Generate and rank every conflict-free UMich class schedule.",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "license": "MIT"
+}
