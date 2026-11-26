@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UMich Course Planner</title>
+  <meta name="description" content="Pick your classes and see every conflict-free schedule, ranked by your preferences.">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1>UMich Course Planner</h1>
+    <p class="tagline">Pick your classes. See every schedule that works.</p>
+  </header>
+
+  <main class="layout">
+    <aside class="panel" aria-label="Courses and preferences">
+      <section class="card">
+        <h2>Add courses</h2>
+        <label class="sr-only" for="search">Search courses</label>
+        <input id="search" type="search" placeholder="Search, e.g. EECS 280 or calculus" autocomplete="off">
+        <ul id="course-list" class="course-list" aria-label="Search results"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Your courses <span id="credit-total" class="muted"></span></h2>
+        <ul id="selected-list" class="selected-list"></ul>
+        <p id="selected-empty" class="muted">No courses yet. Add some above.</p>
+        <div id="prereq-warnings"></div>
+      </section>
+
+      <section class="card">
+        <h2>Preferences</h2>
+        <div class="row">
+          <label>Earliest start <input id="earliest" type="time" step="900"></label>
+          <label>Latest end <input id="latest" type="time" step="900"></label>
+        </div>
+        <fieldset class="days-off">
+          <legend>Days off</legend>
+          <div id="days-off"></div>
+        </fieldset>
+        <label class="block-label" for="completed">Courses you've completed
+          <span class="muted">(for prerequisite checks)</span></label>
+        <input id="completed" type="text" placeholder="EECS 183, MATH 115">
+      </section>
+
+      <details class="card">
+        <summary><h2>Export &amp; data</h2></summary>
+        <div class="row">
+          <label>Term starts <input id="term-start" type="date"></label>
+          <label>Term ends <input id="term-end" type="date"></label>
+        </div>
+        <button id="export-ics" class="btn btn-primary" type="button">Export schedule to calendar (.ics)</button>
+        <hr>
+        <p class="muted small">Use your own course list as JSON in the same format as the sample data.</p>
+        <div class="row">
+          <label class="btn btn-secondary file-btn">Import JSON
+            <input id="import-json" type="file" accept="application/json,.json">
+          </label>
+          <button id="reset-data" class="btn btn-secondary" type="button">Use sample data</button>
+        </div>
+        <p id="data-status" class="small" role="status"></p>
+      </details>
+    </aside>
+
+    <section class="results" aria-label="Schedules">
+      <div class="toolbar">
+        <button id="prev" class="btn btn-secondary" type="button" aria-label="Previous schedule">&larr; Prev</button>
+        <p id="summary" class="summary" role="status" aria-live="polite"></p>
+        <button id="next" class="btn btn-secondary" type="button" aria-label="Next schedule">Next &rarr;</button>
+      </div>
+      <div id="message" class="message" hidden></div>
+      <div class="calendar-wrap">
+        <div id="calendar" class="calendar"></div>
+      </div>
+      <p class="muted small footnote">Sample times only, not official University of Michigan data.</p>
+    </section>
+  </main>
+
+  <script src="src/courses.js"></script>
+  <script src="src/scheduler.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>
